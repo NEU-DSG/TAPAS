@@ -62,6 +62,23 @@ RSpec.describe 'dummy_data_generator rake tasks' do
     CoreFile.where(created_at: now..)
   end
 
+  # Given an enumerable of core files, create a hash where a project is the key, and the value is an
+  # array of the project's core files.
+  def core_files_by_project(core_files)
+    # If there is no project with a given key (e.g. if a project had no core files created), the hash
+    # returns an empty array.
+    projects = Hash.new(Array.new)
+    core_files.each { |cf|
+      p = cf.project
+      if projects.has_key?(p)
+        projects[p].append(cf)
+      else
+        projects[p] = [ cf ]
+      end
+    }
+    projects
+  end
+
   shared_examples 'missing dependencies' do
     it 'raises a MissingDependencies error' do
       expect { subject }.to raise_error(MissingDependencies)
@@ -518,10 +535,19 @@ RSpec.describe 'dummy_data_generator rake tasks' do
           .to output(/Creating \d+ core files in \d+ collections in project \d+/).to_stdout
       end
 
-      xit 'associates each core file with 1 or more collections in a project' do
+      it 'chooses any project member as a depositor' do
+        core_files_by_project(new_core_files).each_pair { |p, core_files|
+          members = ProjectMember.where(project_id: p.id).pluck(:user_id)
+          core_files.each { |cf|
+            expect(members).to include(cf.depositor_id)
+          }
+        }
       end
 
-      xit 'chooses any project member as a depositor' do
+      it 'associates each core file with 1 or more collections in a project' do
+        new_core_files.each do |cf|
+          expect(cf.collections.count).to be >= 1
+        end
       end
 
       it 'attaches a TEI file to each regular core file' do
