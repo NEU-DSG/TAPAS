@@ -573,6 +573,35 @@ RSpec.describe 'dummy_data_generator rake tasks' do
           end
         }.to_stdout
       end
+
+      # Tests for projects that have had core files created. Note that this context doesn't actually
+      # have any special setup, but the context description is useful for distinguishing that projects
+      # only get these reports when new core files exist.
+      context 'when core files have been created for a given project' do
+        it 'reports new core files for every existing collection in that project' do
+          expect { new_core_files }.to output {
+            core_files_by_project(new_core_files).each_pair { |p, cf|
+              # Check each project that had new core files generated: Is each of its collections 
+              # reported on in standard output?
+              p.collections.each { |c|
+                matches(/Collection #{c.id} now has \d+ core files/)
+              }
+            }
+          }.to_stdout
+        end
+
+        it 'reports on the total number of new core files' do
+          expect { new_core_files }.to output(/Created \d+ total core files:/).to_stdout
+        end
+
+        it 'reports on the number of new private and new public core files' do
+          expect { new_core_files }.to output(/\d+ private, \d+ public/).to_stdout
+        end
+
+        it 'reports on the number of new regular TEI and new ’ography core files' do
+          expect { new_core_files }.to output(/\d+ regular, \d+ 'ographies/).to_stdout
+        end
+      end
     end # shared examples
 
     context 'when a collection with project members exists' do
@@ -637,12 +666,6 @@ RSpec.describe 'dummy_data_generator rake tasks' do
             matches(/Creating \d+ core files in \d+ collections in project #{pid}$/)
           end
         }.to_stdout
-      end
-
-      # TODO: make a context for when a project has multiple collections + core files are created
-      # This output pattern is ONLY returned if the project has new core files!
-      xit 'reports new core files for every existing collection' do
-        expect { new_core_files }.to output(/Collection \d+ now has \d+ core files/).to_stdout
       end
     end
   end
