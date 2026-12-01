@@ -526,7 +526,11 @@ RSpec.describe 'dummy_data_generator rake tasks' do
     end
 
     shared_examples 'common core file' do
-      xit 'creates core files from 0 up to 5 times the number of collections, per project' do
+      it 'creates core files per project, between 0 and 5 times the number of that project’s collections' do
+        cf_by_project = core_files_by_project(new_core_files)
+        Project.all.each { |p|
+          expect(cf_by_project[p.id].length).to be_between(0, 5 * p.collections.length).inclusive
+        }
       end
 
       it 'reports the number of core files to be created in a project' do
