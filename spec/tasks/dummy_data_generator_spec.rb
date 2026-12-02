@@ -2,6 +2,8 @@ require 'rails_helper'
 require 'support/shared_context/stub_solr.rb'
 require 'support/shared_context/simple_project.rb'
 
+RSpec::Matchers.define_negated_matcher :keep_unchanged, :change
+
 RSpec.describe 'dummy_data_generator rake tasks' do
   include_context 'stub Solr'
 
@@ -734,14 +736,20 @@ RSpec.describe 'dummy_data_generator rake tasks' do
         it 'creates new projects' do
           # This task invocation will also be affected by `num_projects=6` in ENV.
           expect { rake_task }.to change { Project.all.count }.by(6)
+          # We expect the number of previous projects to (still) be 6.
+          expect(@prev_projects.size).to eq(6)
+        end
+
+        it 'does not change existing projects, project members, collections, or core files' do
+          # `keep_unchanged` is a negated matcher defined at the top of this file.
+          expect { rake_task }.to keep_unchanged { @prev_projects.pluck(:updated_at) } &
+                                  keep_unchanged { @prev_members.pluck(:updated_at) } &
+                                  keep_unchanged { @prev_collections.pluck(:updated_at) } &
+                                  keep_unchanged { @prev_core_files.pluck(:updated_at) }
         end
 
         it 'only creates new project members, collections, and core files for its new projects' do
-          # Make sure `@prev_projects` still holds only the first batch of projects.
-          expect(@prev_projects.size).to eq(6)
           rake_task
-          expect(@prev_projects.size).to eq(6)
-
           prev_project_ids = @prev_projects.pluck(:id)
           new_members = ProjectMember.where(created_at: @after_setup_tasks..)
           new_collections = Collection.where(created_at: @after_setup_tasks..)
