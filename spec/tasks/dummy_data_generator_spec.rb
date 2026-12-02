@@ -23,6 +23,13 @@ RSpec.describe 'dummy_data_generator rake tasks' do
     ))
   end
 
+  # This should be used in any example groups that create core files.
+  def stub_tei_url
+    # RAW_TEI_URL may be set in the test environment; override so attach_tei_file
+    # uses the locally-generated XML instead of making a real HTTP request.
+    stub_const('RAW_TEI_URL', nil)
+  end
+
   def invoke(task_name)
     Rake::Task[task_name].reenable
     Rake::Task[task_name].invoke
@@ -45,21 +52,21 @@ RSpec.describe 'dummy_data_generator rake tasks' do
   def create_project_members
     now = Time.current
     invoke('dummy_data_generator:project_members')
-    ProjectMember.where(created_at: now..)
+    ProjectMember.where(created_at: now..Time.current)
   end
 
   # Invoke collection creation and return newly-created collections.
   def create_collections
     now = Time.current
     invoke('dummy_data_generator:collections')
-    Collection.where(created_at: now..)
+    Collection.where(created_at: now..Time.current)
   end
 
   # Invoke core file creation and return newly-created core files.
   def create_core_files
     now = Time.current
     invoke('dummy_data_generator:core_files')
-    CoreFile.where(created_at: now..)
+    CoreFile.where(created_at: now..Time.current)
   end
 
   # Given an enumerable of core files, create a hash where a project is the key, and the value is an
@@ -499,9 +506,7 @@ RSpec.describe 'dummy_data_generator rake tasks' do
     }
 
     before(:each) do
-      # RAW_TEI_URL may be set in the test environment; override so attach_tei_file
-      # uses the locally-generated XML instead of making a real HTTP request.
-      stub_const('RAW_TEI_URL', nil)
+      stub_tei_url
     end
 
     context 'when no projects exist' do
@@ -666,6 +671,98 @@ RSpec.describe 'dummy_data_generator rake tasks' do
             matches(/Creating \d+ core files in \d+ collections in project #{pid}$/)
           end
         }.to_stdout
+      end
+    end
+  end
+
+  # ---------------------------------------------------------------------------
+  # :non_user_records
+  # ---------------------------------------------------------------------------
+  describe 'dummy_data_generator:non_user_records', :slow do
+    # Explicitly set the subject of these specifications/tests.
+    subject(:rake_task) { invoke('dummy_data_generator:non_user_records') }
+
+    before(:each) do
+      stub_tei_url
+    end
+
+    context 'when there are no users' do
+      include_examples 'missing dependencies'
+    end
+
+    context 'when users have already been created' do
+      before(:each) {
+        create_users_for_testing(20)
+      }
+
+      it 'creates new projects, project members, collections, and core files' do
+        expect { rake_task }.to change { Project.all.count }.by(45) &
+                                change { ProjectMember.all.count } &
+                                change { Collection.all.count } &
+                                change { CoreFile.all.count }
+      end
+
+      context 'when environment variable `num_projects=5` is specified' do
+        before(:each) {
+          stub_env('num_projects', '5')
+        }
+
+        it 'creates 5 new projects, and project members, collections, and core files for those projects' do
+          expect { rake_task }.to change { Project.all.count }.by(5) &
+                                  change { ProjectMember.all.count } &
+                                  change { Collection.all.count } &
+                                  change { CoreFile.all.count }
+        end
+      end
+
+      context 'when projects, project members, collections, and/or core files already exist' do
+        before(:each) {
+          stub_env('num_projects', 6)
+          # When saving each batch of objects, convert to an Array. Relations will change to include
+          # the newly-created objects.
+          @prev_projects = create_projects.to_a
+          @prev_members = create_project_members.to_a
+          @prev_collections = create_collections.to_a
+          @prev_core_files = create_core_files.to_a
+          @after_setup_tasks = Time.current
+        }
+
+        it 'does not raise an error' do
+          expect { rake_task }.not_to output.to_stderr
+        end
+
+        it 'creates new projects' do
+          # This task invocation will also be affected by `num_projects=6` in ENV.
+          expect { rake_task }.to change { Project.all.count }.by(6)
+        end
+
+        it 'only creates new project members, collections, and core files for its new projects' do
+          # Make sure `@prev_projects` still holds only the first batch of projects.
+          expect(@prev_projects.size).to eq(6)
+          rake_task
+          expect(@prev_projects.size).to eq(6)
+
+          prev_project_ids = @prev_projects.pluck(:id)
+          new_members = ProjectMember.where(created_at: @after_setup_tasks..)
+          new_collections = Collection.where(created_at: @after_setup_tasks..)
+          new_core_files = CoreFile.where(created_at: @after_setup_tasks..)
+
+          # Check that there are new ProjectMembers, and they weren't created for older projects.
+          expect(new_members.count).to be > 0
+          expect(prev_project_ids).not_to include(new_members.pluck(:project_id))
+
+          # Check that there are new Collections, and they weren't created for older projects.
+          expect(new_collections.count).to be > 0
+          new_collections.each { |coll|
+            expect(prev_project_ids).not_to include(coll.project.id)
+          }
+
+          # Check that there are new Core Files, and they weren't created for older collections.
+          expect(new_core_files.count).to be > 0
+          new_core_files.each { |cf|
+            expect(@prev_collections.pluck(:id)).not_to include(cf.collections.pluck(:id))
+          }
+        end
       end
     end
   end
