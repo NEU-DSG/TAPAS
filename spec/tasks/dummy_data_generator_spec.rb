@@ -14,6 +14,7 @@ RSpec.describe 'dummy_data_generator rake tasks' do
   # The rake helper methods (record_image, check_queue_adapter, etc.) are defined
   # on the top-level main object at rake-load time.
   let(:rake_context) { TOPLEVEL_BINDING.eval('self') }
+  let(:admin_email) { 'admin@example.com' }
 
   before(:each) do
     allow(rake_context).to receive(:record_image)
@@ -35,6 +36,15 @@ RSpec.describe 'dummy_data_generator rake tasks' do
   def invoke(task_name)
     Rake::Task[task_name].reenable
     Rake::Task[task_name].invoke
+  end
+
+  # Set up an admin user. This is only used to test the `dummy_data_generator:admin_user` task and any
+  # other task that calls it.
+  def create_admin
+    User.create!(name: "Admin",
+                 email: admin_email,
+                 password: 'password123!',
+                 admin_at: Time.current)
   end
 
   # Create new non-admin users.
@@ -98,23 +108,40 @@ RSpec.describe 'dummy_data_generator rake tasks' do
   # :admin_user
   # ---------------------------------------------------------------------------
   describe 'dummy_data_generator:admin_user' do
+    subject(:rake_task) { invoke('dummy_data_generator:admin_user') }
+
     before do
       stub_const('ENV', ENV.to_h.merge(
-        'DUMMY_ADMIN_EMAIL'    => 'admin@example.com',
+        'DUMMY_ADMIN_EMAIL'    => admin_email,
         'DUMMY_ADMIN_PASSWORD' => 'password123!'
       ))
     end
 
     it 'creates one admin user' do
-      expect { invoke('dummy_data_generator:admin_user') }
-        .to change(User, :count).by(1)
+      expect { rake_task }.to change(User, :count).by(1)
     end
 
     it 'sets name to Admin and stamps admin_at' do
-      invoke('dummy_data_generator:admin_user')
-      user = User.find_by(email: 'admin@example.com')
+      rake_task
+      user = User.find_by(email: admin_email)
       expect(user.name).to eq('Admin')
       expect(user.admin_at).to be_present
+    end
+
+    context 'when an admin user already exists with the email set in ENV' do
+      before(:each) { create_admin }
+
+      it 'does not raise an error' do
+        expect { rake_task }.not_to raise_error
+      end
+
+      it 'warns that a user with that email already exists' do
+        expect { rake_task }.to output.to_stderr
+      end
+
+      xit 'creates a new admin user with a different email address' do
+        
+      end
     end
   end
 
@@ -730,7 +757,7 @@ RSpec.describe 'dummy_data_generator rake tasks' do
         }
 
         it 'does not raise an error' do
-          expect { rake_task }.not_to output.to_stderr
+          expect { rake_task }.not_to raise_error
         end
 
         it 'creates new projects' do
@@ -740,15 +767,7 @@ RSpec.describe 'dummy_data_generator rake tasks' do
           expect(@prev_projects.size).to eq(6)
         end
 
-        it 'does not change existing projects, project members, collections, or core files' do
-          # `keep_unchanged` is a negated matcher defined at the top of this file.
-          expect { rake_task }.to keep_unchanged { @prev_projects.pluck(:updated_at) } &
-                                  keep_unchanged { @prev_members.pluck(:updated_at) } &
-                                  keep_unchanged { @prev_collections.pluck(:updated_at) } &
-                                  keep_unchanged { @prev_core_files.pluck(:updated_at) }
-        end
-
-        it 'only creates new project members, collections, and core files for its new projects' do
+        it 'creates new project members, collections, and core files for its new projects' do
           rake_task
           prev_project_ids = @prev_projects.pluck(:id)
           new_members = ProjectMember.where(created_at: @after_setup_tasks..)
@@ -770,6 +789,14 @@ RSpec.describe 'dummy_data_generator rake tasks' do
           new_core_files.each { |cf|
             expect(@prev_collections.pluck(:id)).not_to include(cf.collections.pluck(:id))
           }
+        end
+
+        it 'does not change existing projects, project members, collections, or core files' do
+          # `keep_unchanged` is a negated matcher defined at the top of this file.
+          expect { rake_task }.to keep_unchanged { @prev_projects.pluck(:updated_at) } &
+                                  keep_unchanged { @prev_members.pluck(:updated_at) } &
+                                  keep_unchanged { @prev_collections.pluck(:updated_at) } &
+                                  keep_unchanged { @prev_core_files.pluck(:updated_at) }
         end
       end
     end
