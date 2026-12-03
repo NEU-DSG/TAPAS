@@ -498,14 +498,25 @@ namespace :dummy_data_generator do
     email = ENV.fetch("DUMMY_ADMIN_EMAIL")
     password = ENV.fetch("DUMMY_ADMIN_PASSWORD")
 
+    # Check for an existing user with the dummy admin email address. Users must have unique emails.
+    if User.where(email: email).exists?
+      warn "Found existing user for #{email}"
+      puts "Creating admin with fake credentials instead."
+      email = Faker::Internet.email
+      password = Faker::Internet.password
+    end
+
     user = User.create!(name: "Admin",
                         email: email,
-                        bio: Faker::Lorem.paragraph,
                         password: password,
                         admin_at: Time.current
     )
 
-    puts "Admin user #{user.id} has been created." unless user.nil?
+    if user.nil?
+      warn "Could not create an admin user for email address #{email}"
+    else
+      puts "Admin user #{user.id} has been created."
+    end
   end
 
   desc "creates debug non-admin user"
