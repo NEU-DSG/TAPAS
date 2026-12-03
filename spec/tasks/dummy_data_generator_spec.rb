@@ -803,6 +803,42 @@ RSpec.describe 'dummy_data_generator rake tasks' do
   end
 
   # ---------------------------------------------------------------------------
+  # :run_all
+  # ---------------------------------------------------------------------------
+  describe 'dummy_data_generator:run_all', :slow do
+    # Explicitly set the subject of these specifications/tests.
+    subject(:rake_task) { invoke('dummy_data_generator:run_all') }
+
+    before(:each) do
+      stub_tei_url
+      stub_const('ENV', ENV.to_h.merge(
+        'DUMMY_ADMIN_EMAIL'    => admin_email,
+        'DUMMY_ADMIN_PASSWORD' => 'password123!'
+      ))
+    end
+
+    it 'does not raise an error' do
+      expect { rake_task }.not_to raise_error
+    end
+
+    context 'when the database is already populated' do
+      include_context 'simple project with collection'
+      before(:each) {
+        create_admin
+        # Make sure SOME core files are created before invoking the full task.
+        cf = []
+        while cf.empty? do
+          cf = create_core_files
+        end
+      }
+
+      it 'does not raise an error' do
+        expect { rake_task }.not_to raise_error
+      end
+    end
+  end
+
+  # ---------------------------------------------------------------------------
   # :delete_indexed
   # ---------------------------------------------------------------------------
   describe 'dummy_data_generator:delete_indexed' do
