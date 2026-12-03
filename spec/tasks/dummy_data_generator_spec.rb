@@ -15,6 +15,8 @@ RSpec.describe 'dummy_data_generator rake tasks' do
   # on the top-level main object at rake-load time.
   let(:rake_context) { TOPLEVEL_BINDING.eval('self') }
   let(:admin_email) { 'admin@example.com' }
+  let(:debug_email) { 'debug@example.com' }
+  let(:password) { 'password123!' }
 
   before(:each) do
     allow(rake_context).to receive(:record_image)
@@ -41,9 +43,18 @@ RSpec.describe 'dummy_data_generator rake tasks' do
   # Set up an admin user. This is only used to test the `dummy_data_generator:admin_user` task and any
   # other task that calls it.
   def create_admin
-    User.create!(name: "Admin",
+    User.create!(name: "Admin't",
                  email: admin_email,
-                 password: 'password123!',
+                 password: password,
+                 admin_at: Time.current)
+  end
+
+  # Set up a debug non-admin user. This is only used to test the 
+  # `dummy_data_generator:debug_non_admin_user` task and any other task that calls it.
+  def create_debug_user
+    User.create!(name: "Debugn't",
+                 email: debug_email,
+                 password: password,
                  admin_at: Time.current)
   end
 
@@ -113,12 +124,12 @@ RSpec.describe 'dummy_data_generator rake tasks' do
     before do
       stub_const('ENV', ENV.to_h.merge(
         'DUMMY_ADMIN_EMAIL'    => admin_email,
-        'DUMMY_ADMIN_PASSWORD' => 'password123!'
+        'DUMMY_ADMIN_PASSWORD' => password
       ))
     end
 
     it 'creates one admin user' do
-      expect { rake_task }.to change(User, :count).by(1)
+      expect { rake_task }.to change { User.where.not(admin_at: nil).count }.by(1)
     end
 
     it 'sets name to Admin and stamps admin_at' do
@@ -139,8 +150,10 @@ RSpec.describe 'dummy_data_generator rake tasks' do
         expect { rake_task }.to output.to_stderr
       end
 
-      xit 'creates a new admin user with a different email address' do
-        
+      it 'creates a new admin user with a different email address' do
+        rake_task
+        # Find the other user with `admin_at` that doesn't have the ENV email.
+        expect( User.where.not(admin_at: nil).where.not(email: admin_email).count ).to eq(1)
       end
     end
   end
@@ -149,23 +162,40 @@ RSpec.describe 'dummy_data_generator rake tasks' do
   # :debug_non_admin_user
   # ---------------------------------------------------------------------------
   describe 'dummy_data_generator:debug_non_admin_user' do
+    subject(:rake_task) { invoke('dummy_data_generator:debug_non_admin_user') }
+
     before do
       stub_const('ENV', ENV.to_h.merge(
-        'DUMMY_DEBUG_EMAIL'    => 'debug@example.com',
-        'DUMMY_DEBUG_PASSWORD' => 'password123!'
+        'DUMMY_DEBUG_EMAIL'    => debug_email,
+        'DUMMY_DEBUG_PASSWORD' => password
       ))
     end
 
     it 'creates one debug user' do
-      expect { invoke('dummy_data_generator:debug_non_admin_user') }
-        .to change(User, :count).by(1)
+      expect { rake_task }.to change(User, :count).by(1)
     end
 
     it 'sets name to Debug and leaves admin_at nil' do
-      invoke('dummy_data_generator:debug_non_admin_user')
-      user = User.find_by(email: 'debug@example.com')
+      rake_task
+      user = User.find_by(email: debug_email)
       expect(user.name).to eq('Debug')
       expect(user.admin_at).to be_nil
+    end
+
+    context 'when a user already exists with the email set in ENV' do
+      before(:each) { create_debug_user }
+
+      it 'does not raise an error' do
+        expect { rake_task }.not_to raise_error
+      end
+
+      it 'warns that a user with that email already exists' do
+        expect { rake_task }.to output.to_stderr
+      end
+
+      it 'does not create a new user' do
+        expect { rake_task }.not_to change(User, :count)
+      end
     end
   end
 
@@ -705,6 +735,38 @@ RSpec.describe 'dummy_data_generator rake tasks' do
   end
 
   # ---------------------------------------------------------------------------
+  # :user_records
+  # ---------------------------------------------------------------------------
+  describe 'dummy_data_generator:user_records' do
+    # Explicitly set the subject of these specifications/tests.
+    subject(:rake_task) { invoke('dummy_data_generator:user_records') }
+
+    before(:each) do
+      stub_const('ENV', ENV.to_h.merge(
+        'DUMMY_ADMIN_EMAIL'    => admin_email,
+        'DUMMY_ADMIN_PASSWORD' => password,
+        'DUMMY_DEBUG_EMAIL'    => debug_email,
+        'DUMMY_DEBUG_PASSWORD' => password
+      ))
+    end
+
+    it 'does not raise an error' do
+      expect { rake_task }.not_to raise_error
+    end
+
+    context 'when admin and debug users already exist matching the ENV properties' do
+      before(:each) {
+        create_admin
+        create_debug_user
+      }
+
+      it 'does not raise an error' do
+        expect { rake_task }.not_to raise_error
+      end
+    end
+  end
+
+  # ---------------------------------------------------------------------------
   # :non_user_records
   # ---------------------------------------------------------------------------
   describe 'dummy_data_generator:non_user_records', :slow do
@@ -813,7 +875,7 @@ RSpec.describe 'dummy_data_generator rake tasks' do
       stub_tei_url
       stub_const('ENV', ENV.to_h.merge(
         'DUMMY_ADMIN_EMAIL'    => admin_email,
-        'DUMMY_ADMIN_PASSWORD' => 'password123!'
+        'DUMMY_ADMIN_PASSWORD' => password
       ))
     end
 
@@ -825,6 +887,7 @@ RSpec.describe 'dummy_data_generator rake tasks' do
       include_context 'simple project with collection'
       before(:each) {
         create_admin
+        create_debug_user
         # Make sure SOME core files are created before invoking the full task.
         cf = []
         while cf.empty? do
