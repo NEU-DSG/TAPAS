@@ -524,13 +524,21 @@ namespace :dummy_data_generator do
     email = ENV.fetch("DUMMY_DEBUG_EMAIL")
     password = ENV.fetch("DUMMY_DEBUG_PASSWORD")
 
-    user = User.create!(name: "Debug",
-                        email: email,
-                        bio: Faker::Lorem.paragraph,
-                        password: password
-    )
+    if User.where(email: email).exists?
+      warn "Found existing debug user with email #{email}; skipping"
+    else
+      user = User.create!(name: "Debug",
+                          email: email,
+                          bio: Faker::Lorem.paragraph,
+                          password: password
+      )
 
-    puts "Debug non-admin user #{user.id} has been created." unless user.nil?
+      if user.nil?
+        warn "Could not create an admin user for email address #{email}"
+      else
+        puts "Debug non-admin user #{user.id} has been created."
+      end
+    end
   end
 
   desc "creates non-admin users"
