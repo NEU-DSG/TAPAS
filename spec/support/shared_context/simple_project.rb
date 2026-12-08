@@ -1,3 +1,11 @@
+# Three simple shared contexts for RSpec testing:
+#   'simple project': Create a project and its depositor.
+#   'simple project with contributor': Also creates a user who is a project member and contributor.
+#   'simple project with contributor and collection': Also creates a collection.
+#
+# NOTE: By default the project (and collection) are public. To override the default, modify the included
+#   context by setting `let!(:is_project_public) { false }`.
+
 require 'support/shared_context/stub_solr.rb'
 
 RSpec.configure do |rspec|
