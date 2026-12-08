@@ -34,7 +34,7 @@ RSpec.shared_context 'simple project with contributor', :shared_context => :meta
 end
 
 # A version that includes a contributor as well as a collection.
-RSpec.shared_context 'simple project with collection', :shared_context => :metadata do
+RSpec.shared_context 'simple project with contributor and collection', :shared_context => :metadata do
   include_context 'simple project with contributor' do
     let!(:collection) { Collection.create!(title:        'Test Collection',
                                            depositor_id: depositor.id,
@@ -46,5 +46,5 @@ end
 RSpec.configure do |rspec|
   rspec.include_context 'simple project', :include_shared => true
   rspec.include_context 'simple project with contributor', :include_shared => true
-  rspec.include_context 'simple project with collection', :include_shared => true
+  rspec.include_context 'simple project with contributor and collection', :include_shared => true
 end

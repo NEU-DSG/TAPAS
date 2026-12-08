@@ -578,7 +578,7 @@ RSpec.describe 'dummy_data_generator rake tasks' do
     end
 
     context 'when no users exist' do
-      include_context 'simple project with collection'
+      include_context 'simple project with contributor and collection'
       before(:each) {
         # Destroy the existing users. The tests for collections and projects will pass, but without any
         # users, MissingDependencies will be triggered.
@@ -670,7 +670,7 @@ RSpec.describe 'dummy_data_generator rake tasks' do
 
     context 'when a collection with project members exists' do
       context 'and the collection is public' do
-        include_context 'simple project with collection'
+        include_context 'simple project with contributor and collection'
 
         it 'creates a random number of public and private core files' do
           # There should be at least 1 core file.
@@ -685,7 +685,7 @@ RSpec.describe 'dummy_data_generator rake tasks' do
 
       context 'and the collection is private' do
         # Modify the shared context to make the simple project and collection private.
-        include_context 'simple project with collection' do
+        include_context 'simple project with contributor and collection' do
           let!(:is_project_public) { false }
         end
 
@@ -700,7 +700,7 @@ RSpec.describe 'dummy_data_generator rake tasks' do
     end
 
     context 'when run twice' do
-      include_context 'simple project with collection'
+      include_context 'simple project with contributor and collection'
       before(:each) {
         create_core_files
       }
@@ -884,7 +884,7 @@ RSpec.describe 'dummy_data_generator rake tasks' do
     end
 
     context 'when the database is already populated' do
-      include_context 'simple project with collection'
+      include_context 'simple project with contributor and collection'
       before(:each) {
         create_admin
         create_debug_user
