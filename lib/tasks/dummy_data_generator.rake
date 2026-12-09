@@ -372,7 +372,7 @@ namespace :dummy_data_generator do
           new_ographies += 1
         end
 
-        # Attach TEI file (required for non-ography files)
+        # Attach TEI file
         attach_tei_file(core_file)
 
         puts "  Core file #{core_file.id} is associated with #{core_file.collections.length} collections"

@@ -92,23 +92,6 @@ RSpec.describe 'dummy_data_generator rake tasks' do
     CoreFile.where(created_at: now..Time.current)
   end
 
-  # Given an enumerable of core files, create a hash where a project is the key, and the value is an
-  # array of the project's core files.
-  def core_files_by_project(core_files)
-    # If there is no project with a given key (e.g. if a project had no core files created), the hash
-    # returns an empty array.
-    projects = Hash.new(Array.new)
-    core_files.each { |cf|
-      p = cf.project
-      if projects.has_key?(p)
-        projects[p].append(cf)
-      else
-        projects[p] = [ cf ]
-      end
-    }
-    projects
-  end
-
   shared_examples 'missing dependencies' do
     it 'raises a MissingDependencies error' do
       expect { subject }.to raise_error(MissingDependencies)
@@ -581,6 +564,23 @@ RSpec.describe 'dummy_data_generator rake tasks' do
       stub_tei_url
     end
 
+    # Given an enumerable of core files, create a hash where a project is the key, and the value is an
+    # array of the project's core files.
+    def core_files_by_project(core_files)
+      # If there is no project with a given key (e.g. if a project had no core files created), the hash
+      # returns an empty array.
+      projects = Hash.new(Array.new)
+      core_files.each { |cf|
+        p = cf.project
+        if projects.has_key?(p)
+          projects[p].append(cf)
+        else
+          projects[p] = [ cf ]
+        end
+      }
+      projects
+    end
+
     context 'when no projects exist' do
       include_examples 'missing dependencies'
     end
@@ -610,10 +610,12 @@ RSpec.describe 'dummy_data_generator rake tasks' do
         }
       end
 
-      it 'reports the number of core files to be created in a project' do
-        # Very simple test: Does this string occur at all in standard output?
-        expect { new_core_files }
-          .to output(/Creating \d+ core files in \d+ collections in project \d+/).to_stdout
+      it 'reports the number of core files to be created in each affected project' do
+        expect { new_core_files }.to output {
+          core_files_by_project(new_core_files).each_pair { |pid, core_files|
+            match(/Creating #{core_files.size} core files in \d+ collections in project #{pid}/)
+          }
+        }.to_stdout
       end
 
       it 'chooses any project member as a depositor' do
@@ -631,8 +633,8 @@ RSpec.describe 'dummy_data_generator rake tasks' do
         end
       end
 
-      it 'attaches a TEI file to each regular core file' do
-        new_core_files.where(ography_type: nil).each do |cf|
+      it 'attaches a TEI file to each core file' do
+        new_core_files.each do |cf|
           expect(cf.tei_file).to be_attached
         end
       end
