@@ -253,7 +253,9 @@ RSpec.describe 'dummy_data_generator rake tasks' do
           end
   
           it 'does not affect previously-created projects' do
-            expect { create_projects }.not_to change { new_projects }
+            prev_projects = create_projects.to_a
+            # `keep_unchanged` is a negated matcher defined at the top of this file.
+            expect { new_projects }.to keep_unchanged { prev_projects.pluck(:updated_at) }
           end
         end
       end # shared examples
@@ -506,7 +508,7 @@ RSpec.describe 'dummy_data_generator rake tasks' do
         before(:each) {
           # Create an initial batch of collections for the project. If the first call doesn't produce 
           # any collections, try again.
-          coll_pass = create_collections
+          coll_pass = []
           while coll_pass.empty? do
             coll_pass = create_collections
           end
@@ -552,7 +554,7 @@ RSpec.describe 'dummy_data_generator rake tasks' do
   describe 'dummy_data_generator:core_files' do
     # Explicitly set the subject of these specifications/tests.
     subject(:new_core_files) {
-      cf_pass = create_core_files
+      cf_pass = []
       # Make sure there are SOME created core files.
       while cf_pass.empty? do
         cf_pass = create_core_files
