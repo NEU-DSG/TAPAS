@@ -237,7 +237,7 @@ RSpec.describe 'dummy_data_generator rake tasks' do
         create_users_for_testing
       end
 
-      shared_examples 'projects' do
+      shared_examples 'common projects' do
         it 'creates the first 3 as private projects' do
           expect(new_projects.limit(3).where(is_public: false).count).to eq(3)
         end
@@ -260,7 +260,7 @@ RSpec.describe 'dummy_data_generator rake tasks' do
             expect { create_projects }.not_to change { new_projects }
           end
         end
-      end
+      end # shared examples
   
       context 'by default, without environment variable `num_projects`' do
         it 'creates 45 projects' do
@@ -282,7 +282,7 @@ RSpec.describe 'dummy_data_generator rake tasks' do
           create_projects
         end
   
-        include_examples 'projects'
+        include_examples 'common projects'
       end
   
       context 'when the value of environment variable `num_projects` is not an integer' do
@@ -308,7 +308,7 @@ RSpec.describe 'dummy_data_generator rake tasks' do
           expect { new_projects }.to change(Project, :count).by(5)
         end
   
-        include_examples 'projects'
+        include_examples 'common projects'
       end
     end
   end
@@ -338,7 +338,7 @@ RSpec.describe 'dummy_data_generator rake tasks' do
         include_examples 'missing dependencies'
       end
 
-      shared_examples 'project members' do
+      shared_examples 'common project members' do
         it 'creates 0 to 17 new project members for every existing project' do
           # Only projects with 1+ new member will be represented in members_per_project...
           expect(members_per_project.values).to all ( be_between(1, 17).inclusive )
@@ -368,7 +368,7 @@ RSpec.describe 'dummy_data_generator rake tasks' do
           expect { new_members }.to output.to_stderr
         end
 
-        include_examples 'project members'
+        include_examples 'common project members'
       end
 
       context 'when at least 18 users exist' do
@@ -384,7 +384,7 @@ RSpec.describe 'dummy_data_generator rake tasks' do
           expect { new_members }.not_to output.to_stderr
         end
 
-        include_examples 'project members'
+        include_examples 'common project members'
 
         it 'reports any new project members for every existing project' do
           project_ids = @more_projects.pluck(:id)
@@ -444,7 +444,7 @@ RSpec.describe 'dummy_data_generator rake tasks' do
       end
     end
 
-    shared_examples 'collections' do
+    shared_examples 'common collections' do
       it 'creates 0 to 10 collections per project' do
         expect(Project.pluck(:id))
           .to all(satisfy { |pid| 
@@ -481,7 +481,7 @@ RSpec.describe 'dummy_data_generator rake tasks' do
 
       context 'and the project is public' do
         include_context 'simple project with contributor'
-        include_examples 'collections'
+        include_examples 'common collections'
 
         it 'creates a mix of public and private collections' do
           num_new = new_collections.count
@@ -498,7 +498,7 @@ RSpec.describe 'dummy_data_generator rake tasks' do
           let!(:is_project_public) { false }
         end
 
-        include_examples 'collections'
+        include_examples 'common collections'
 
         it 'creates no public collections' do
           expect(new_collections.where(is_public: true)).to be_empty
@@ -521,7 +521,7 @@ RSpec.describe 'dummy_data_generator rake tasks' do
           expect { new_collections }.not_to output.to_stderr
         end
 
-        include_examples 'collections'
+        include_examples 'common collections'
       end
     end
 
@@ -536,7 +536,7 @@ RSpec.describe 'dummy_data_generator rake tasks' do
         @more_projects = create_projects
       }
 
-      include_examples 'collections'
+      include_examples 'common collections'
 
       it 'reports new collections for every existing project' do
         project_ids = @more_projects.pluck(:id)
@@ -589,7 +589,7 @@ RSpec.describe 'dummy_data_generator rake tasks' do
       include_examples 'missing dependencies'
     end
 
-    shared_examples 'common core file' do
+    shared_examples 'common core files' do
       it 'creates core files per project, between 0 and 5 times the number of that project’s collections' do
         cf_by_project = core_files_by_project(new_core_files)
         Project.all.each { |p|
@@ -680,7 +680,7 @@ RSpec.describe 'dummy_data_generator rake tasks' do
           expect(new_core_files.where(is_public: false).count).to be >= 0
         end
 
-        include_examples 'common core file'
+        include_examples 'common core files'
       end
 
       context 'and the collection is private' do
@@ -695,7 +695,7 @@ RSpec.describe 'dummy_data_generator rake tasks' do
           expect(new_core_files.where(is_public: false).count).to be >= 1
         end
 
-        include_examples 'common core file'
+        include_examples 'common core files'
       end
     end
 
@@ -709,7 +709,7 @@ RSpec.describe 'dummy_data_generator rake tasks' do
         expect { new_core_files }.not_to raise_error
       end
 
-      include_examples 'common core file'
+      include_examples 'common core files'
     end
 
     context 'when many projects and collections exist', :slow do
@@ -721,7 +721,7 @@ RSpec.describe 'dummy_data_generator rake tasks' do
         create_collections
       }
 
-      include_examples 'common core file'
+      include_examples 'common core files'
 
       it 'reports the number of core files to be created for every existing project' do
         project_ids = Project.pluck(:id)
