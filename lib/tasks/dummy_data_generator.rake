@@ -239,7 +239,7 @@ namespace :dummy_data_generator do
       raise MissingDependencies, 'Cannot create collections without projects'
     elsif projects.empty?
       warn 'WARNING: Found no projects for the given IDs. No collections will be created.'
-      return nil
+      return new_collection_ids
     end
 
     # Make sure there are users who can be collection depositors.
@@ -303,12 +303,18 @@ namespace :dummy_data_generator do
   end
 
   def create_core_files(collection_ids = Collection.pluck(:id))
-    collections = Collection.find(collection_ids)
+    collections = Array.new
+    if !collection_ids.nil?
+      collections = Collection.find(collection_ids)
+    end
 
     if Project.all.empty?
       raise MissingDependencies, 'Cannot create core files without projects'
-    elsif Collection.all.empty? || collections.empty?
+    elsif Collection.all.empty?
       raise MissingDependencies, 'Cannot create core files without collections'
+    elsif collections.empty?
+      warn 'WARNING: Found no collections for the given IDs. No core files will be created.'
+      return Array.new
     elsif User.all.empty?
       raise MissingDependencies, 'Cannot create core files without users'
     end
