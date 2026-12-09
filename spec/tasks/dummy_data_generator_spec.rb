@@ -203,19 +203,32 @@ RSpec.describe 'dummy_data_generator rake tasks' do
   # :non_admin_users  (slow – creates 275 DB records)
   # ---------------------------------------------------------------------------
   describe 'dummy_data_generator:non_admin_users', :slow do
+    subject(:rake_task) { invoke('dummy_data_generator:non_admin_users') }
+
     context 'by default, without environment variable `num_non_admin_users`' do
       it 'creates 275 users with no admin privileges' do
-        expect { invoke('dummy_data_generator:non_admin_users') }
-          .to change(User, :count).by(275)
+        expect { rake_task }.to change(User, :count).by(275)
         expect(User.where(admin_at: nil).count).to eq(275)
+      end
+    end
+
+    context 'when the value of environment variable `num_non_admin_users` is not an integer' do
+      # Set the environment variable to ask for 'nope' new users who aren't admins.
+      before(:each) do
+        stub_const('ENV', ENV.to_h.merge(
+          'num_non_admin_users' => 'nope'
+        ))
+      end
+
+      it 'raises an ArgumentError' do
+        expect { rake_task }.to raise_error(ArgumentError)
       end
     end
 
     context 'when environment variable `num_non_admin_users=100` is specified' do
       it 'creates 100 users with no admin privileges' do
         stub_env('num_non_admin_users', 100)
-        expect { invoke('dummy_data_generator:non_admin_users') }
-          .to change(User, :count).by(100)
+        expect { rake_task }.to change(User, :count).by(100)
         expect(User.where(admin_at: nil).count).to eq(100)
       end
     end
