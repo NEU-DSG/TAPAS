@@ -303,16 +303,16 @@ namespace :dummy_data_generator do
   end
 
   def create_core_files(collection_ids = Collection.pluck(:id))
-    collections = Array.new
+    modifiable_collections = Array.new
     if !collection_ids.nil?
-      collections = Collection.find(collection_ids)
+      modifiable_collections = Collection.find(collection_ids)
     end
 
     if Project.all.empty?
       raise MissingDependencies, 'Cannot create core files without projects'
     elsif Collection.all.empty?
       raise MissingDependencies, 'Cannot create core files without collections'
-    elsif collections.empty?
+    elsif modifiable_collections.empty?
       warn 'WARNING: Found no collections for the given IDs. No core files will be created.'
       return Array.new
     elsif User.all.empty?
@@ -321,8 +321,8 @@ namespace :dummy_data_generator do
 
     ography_types = CoreFile.all_ography_types
 
-    collections.group_by { |c| c.project_id }
-               .each_pair do |project_id, mod_collections|
+    modifiable_collections.group_by { |c| c.project_id }
+               .each_pair do |project_id, project_collections|
       project = Project.find(project_id)
       # Any project member can create a core file.
       project_members = ProjectMember.where(project_id: project_id).shuffle
@@ -330,25 +330,27 @@ namespace :dummy_data_generator do
       new_core_files = 0
       new_ographies = 0
       availability = Array.new
+      available_collections = Array.new
 
       # Sometimes collections can be empty. Take those out of the pool for core file attachment.
-      collections = Array.new
-      mod_collections.each do |c|
+      project_collections.each do |c|
         if !do_make_empty?
-          collections.push(c)
+          available_collections.push(c)
         end
       end
+      num_usable_collections = available_collections.length
 
       # Choose an upper bound on the number of core files per project by multiplying the number of
       # collections by 5.
-      num_core_files = do_make_empty? || collections.length == 0 ? 0 
-                                                                 : Random.rand(5 * collections.length)
-      puts "Creating #{num_core_files} core files in #{mod_collections.length} collections in project #{project_id}"
+      num_core_files = do_make_empty? 
+                      || num_usable_collections == 0 ? 0
+                                                     : Random.rand(5 * num_usable_collections)
+      puts "Creating #{num_core_files} core files in #{num_usable_collections} collections in project #{project_id}"
 
       # Create regular TEI content files
       num_core_files.times do |i|
-        # This core file will be associated with between 1 and `collections.length` collections.
-        my_collections = collections.sample(1 + Random.rand(collections.length))
+        # This core file will be associated with between 1 and `num_usable_collections`.
+        my_collections = available_collections.sample(1 + Random.rand(num_usable_collections))
         depositor = project_members.sample&.user_id
         # If all collections are public, the core file can be public or private.
         # If any collection is private, the core file must be too.
@@ -385,7 +387,7 @@ namespace :dummy_data_generator do
       # Only report on a project's stats if a core file has been added.
       if num_core_files != 0
         # Report on the modifiable collections of this project (even ones with no core files).
-        mod_collections.each do |collection|
+        project_collections.each do |collection|
           puts "  Collection #{ collection.id } now has #{ collection.core_files.length } core files"
         end
   
