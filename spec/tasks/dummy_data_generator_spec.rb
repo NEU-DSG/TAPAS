@@ -98,6 +98,17 @@ RSpec.describe 'dummy_data_generator rake tasks' do
     end
   end
 
+  shared_examples 'non-integer argument' do
+    let(:env_key) { 'key' }
+
+    # Set the given environment variable to ask for 'nope' when an integer is expected.
+    before(:each) { stub_env(env_key, 'nope') }
+
+    it 'raises an ArgumentError' do
+      expect { subject }.to raise_error(ArgumentError)
+    end
+  end
+
   # ---------------------------------------------------------------------------
   # :admin_user
   # ---------------------------------------------------------------------------
@@ -197,14 +208,8 @@ RSpec.describe 'dummy_data_generator rake tasks' do
 
     context 'when the value of environment variable `num_non_admin_users` is not an integer' do
       # Set the environment variable to ask for 'nope' new users who aren't admins.
-      before(:each) do
-        stub_const('ENV', ENV.to_h.merge(
-          'num_non_admin_users' => 'nope'
-        ))
-      end
-
-      it 'raises an ArgumentError' do
-        expect { rake_task }.to raise_error(ArgumentError)
+      include_examples 'non-integer argument' do
+        let(:env_key) { 'num_non_admin_users' }
       end
     end
 
@@ -283,14 +288,8 @@ RSpec.describe 'dummy_data_generator rake tasks' do
   
       context 'when the value of environment variable `num_projects` is not an integer' do
         # Set the environment variable to ask for 'nope' new projects.
-        before(:each) do
-          stub_const('ENV', ENV.to_h.merge(
-            'num_projects' => 'nope'
-          ))
-        end
-  
-        it 'raises an ArgumentError' do
-          expect { new_projects }.to raise_error(ArgumentError)
+        include_examples 'non-integer argument' do
+          let(:env_key) { 'num_projects' }
         end
       end
   
