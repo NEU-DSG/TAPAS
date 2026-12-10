@@ -68,7 +68,7 @@ RSpec.describe 'dummy_data_generator rake tasks' do
   def create_projects
     now = Time.current
     invoke('dummy_data_generator:projects')
-    Project.where(created_at: now..)
+    Project.where(created_at: now..Time.current)
   end
 
   # Invoke project member creation and return newly-created project members.
@@ -104,7 +104,7 @@ RSpec.describe 'dummy_data_generator rake tasks' do
   describe 'dummy_data_generator:admin_user' do
     subject(:rake_task) { invoke('dummy_data_generator:admin_user') }
 
-    before do
+    before(:each) do
       stub_const('ENV', ENV.to_h.merge(
         'DUMMY_ADMIN_EMAIL'    => admin_email,
         'DUMMY_ADMIN_PASSWORD' => password
@@ -229,9 +229,7 @@ RSpec.describe 'dummy_data_generator rake tasks' do
     end
 
     context 'when there are non-admin users to become project depositors' do
-      before(:each) do
-        create_users_for_testing
-      end
+      before(:each) { create_users_for_testing }
 
       shared_examples 'common projects' do
         it 'creates the first 3 as private projects' do
@@ -427,7 +425,6 @@ RSpec.describe 'dummy_data_generator rake tasks' do
           # Delete the project depositor, so there is 1 project and 0 users.
           depositor.destroy
         }
-
         include_examples 'missing dependencies'
       end
 
@@ -562,9 +559,7 @@ RSpec.describe 'dummy_data_generator rake tasks' do
       cf_pass
     }
 
-    before(:each) do
-      stub_tei_url
-    end
+    before(:each) { stub_tei_url }
 
     # Given an enumerable of core files, create a hash where a project is the key, and the value is an
     # array of the project's core files.
@@ -718,9 +713,7 @@ RSpec.describe 'dummy_data_generator rake tasks' do
 
     context 'when run twice' do
       include_context 'simple project with contributor and collection'
-      before(:each) {
-        create_core_files
-      }
+      before(:each) { create_core_files }
 
       it 'does not raise an error' do
         expect { new_core_files }.not_to raise_error
@@ -790,18 +783,14 @@ RSpec.describe 'dummy_data_generator rake tasks' do
     # Explicitly set the subject of these specifications/tests.
     subject(:rake_task) { invoke('dummy_data_generator:non_user_records') }
 
-    before(:each) do
-      stub_tei_url
-    end
+    before(:each) { stub_tei_url }
 
     context 'when there are no users' do
       include_examples 'missing dependencies'
     end
 
     context 'when users have already been created' do
-      before(:each) {
-        create_users_for_testing(20)
-      }
+      before(:each) { create_users_for_testing(20) }
 
       it 'creates new projects, project members, collections, and core files' do
         expect { rake_task }.to change { Project.all.count }.by(45) &
@@ -902,6 +891,7 @@ RSpec.describe 'dummy_data_generator rake tasks' do
 
     context 'when the database is already populated' do
       include_context 'simple project with contributor and collection'
+
       before(:each) {
         create_admin
         create_debug_user
