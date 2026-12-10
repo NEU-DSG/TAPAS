@@ -338,7 +338,7 @@ RSpec.describe 'dummy_data_generator rake tasks' do
         it 'creates 0 to 17 new project members for every existing project' do
           # Only projects with 1+ new member will be represented in members_per_project...
           expect(members_per_project.values).to all ( be_between(1, 17).inclusive )
-          # ...so we test all ProjectMembers too, remembering that with the depositor, there may be up 
+          # ...so we test all ProjectMembers too, remembering that with the depositor, there may be up
           # to 18 total members.
           expect(ProjectMember.group(:project_id).count.values)
             .to all( be_between(1, 18).inclusive )
@@ -442,7 +442,7 @@ RSpec.describe 'dummy_data_generator rake tasks' do
     shared_examples 'common collections' do
       it 'creates 0 to 10 collections per project' do
         expect(Project.pluck(:id))
-          .to all(satisfy { |pid| 
+          .to all(satisfy { |pid|
             expect(new_collections.where(project_id: pid).count)
               .to be_between(0, 10).inclusive
           })
@@ -503,7 +503,7 @@ RSpec.describe 'dummy_data_generator rake tasks' do
       context 'and the task is run twice' do
         include_context 'simple project with contributor'
         before(:each) {
-          # Create an initial batch of collections for the project. If the first call doesn't produce 
+          # Create an initial batch of collections for the project. If the first call doesn't produce
           # any collections, try again.
           coll_pass = []
           while coll_pass.empty? do
@@ -657,7 +657,7 @@ RSpec.describe 'dummy_data_generator rake tasks' do
         it 'reports new core files for every existing collection in that project' do
           expect { new_core_files }.to output {
             core_files_by_project(new_core_files).each_pair { |p, cf|
-              # Check each project that had new core files generated: Is each of its collections 
+              # Check each project that had new core files generated: Is each of its collections
               # reported on in standard output?
               p.collections.each { |c|
                 matches(/Collection #{c.id} now has \d+ core files/)
