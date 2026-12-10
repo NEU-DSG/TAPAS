@@ -162,7 +162,7 @@ namespace :dummy_data_generator do
       raise MissingDependencies, 'Cannot create project members without projects'
     elsif projects.empty?
       warn 'WARNING: Found no projects for the given IDs. No project members will be created.'
-      return nil
+      return []
     end
 
     # Make sure there are at least 18 non-admin users to serve as project members.
@@ -249,7 +249,7 @@ namespace :dummy_data_generator do
     end
 
     projects.each do |project|
-      project_owners = ProjectMember.where(project_id: project.id).where(role: 'owner').shuffle
+      project_owners = project.project_members.where(role: 'owner').shuffle
       # Choose a project owner as a depositor.
       depositor = project_owners.sample&.user_id
       num_collections = do_make_empty? ? 0 : 1 + Random.rand(10) # 0 to 10
@@ -325,7 +325,7 @@ namespace :dummy_data_generator do
                .each_pair do |project_id, project_collections|
       project = Project.find(project_id)
       # Any project member can create a core file.
-      project_members = ProjectMember.where(project_id: project_id).shuffle
+      project_members = project.project_members.shuffle
       # Track the created core files and 'ographies, and public or private status.
       new_core_files = 0
       new_ographies = 0
