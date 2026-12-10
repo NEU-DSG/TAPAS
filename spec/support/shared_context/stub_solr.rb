@@ -11,7 +11,7 @@ RSpec.configure do |rspec|
   rspec.shared_context_metadata_behavior = :apply_to_host_groups
 end
 
-RSpec.shared_context 'stub Solr', :shared_context => :metadata do
+RSpec.shared_context 'stub Solr', shared_context: :metadata do
   before(:each) do
     allow_any_instance_of(SolrHelpers).to receive(:index_record).and_return(true)
     allow(SolrHelpers).to receive(:solr_connection).and_return(double("RSolr",
@@ -20,5 +20,5 @@ RSpec.shared_context 'stub Solr', :shared_context => :metadata do
 end
 
 RSpec.configure do |rspec|
-  rspec.include_context 'stub Solr', :include_shared => true
+  rspec.include_context 'stub Solr', include_shared: true
 end
