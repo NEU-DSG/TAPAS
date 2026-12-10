@@ -49,7 +49,7 @@ RSpec.describe 'dummy_data_generator rake tasks' do
                  admin_at: Time.current)
   end
 
-  # Set up a debug non-admin user. This is only used to test the 
+  # Set up a debug non-admin user. This is only used to test the
   # `dummy_data_generator:debug_non_admin_user` task and any other task that calls it.
   def create_debug_user
     User.create!(name: "Debugn't",
@@ -147,7 +147,8 @@ RSpec.describe 'dummy_data_generator rake tasks' do
       it 'creates a new admin user with a different email address' do
         rake_task
         # Find the other user with `admin_at` that doesn't have the ENV email.
-        expect( User.where.not(admin_at: nil).where.not(email: admin_email).count ).to eq(1)
+        num_other_admins = User.where.not(admin_at: nil).where.not(email: admin_email).count
+        expect(num_other_admins).to eq(1)
       end
     end
   end
@@ -240,21 +241,21 @@ RSpec.describe 'dummy_data_generator rake tasks' do
         it 'creates the first 3 as private projects' do
           expect(new_projects.limit(3).where(is_public: false).count).to eq(3)
         end
-  
+
         it 'creates at least 3 private projects' do
           expect(new_projects.where(is_public: false).count).to be >= 3
         end
-  
+
         it 'reports the number of new private and public projects in standard output' do
           expect { new_projects }.to output(/\d+ private and \d+ public projects/).to_stdout
         end
-  
+
         context 'when run a second time' do
           it 'does not raise errors' do
             expect { new_projects }.not_to raise_error
             expect { create_projects }.not_to raise_error
           end
-  
+
           it 'does not affect previously-created projects' do
             prev_projects = create_projects.to_a
             # `keep_unchanged` is a negated matcher defined at the top of this file.
@@ -262,18 +263,18 @@ RSpec.describe 'dummy_data_generator rake tasks' do
           end
         end
       end # shared examples
-  
+
       context 'by default, without environment variable `num_projects`' do
         it 'creates 45 projects' do
           expect { new_projects }.to change(Project, :count).by(45)
         end
-  
+
         # We can't test for public projects in the other context, because there's a possibility all 5 will
         # be private.
         it 'creates at least 1 public project' do
           expect(new_projects.where(is_public: true).count).to be >= 1
         end
-  
+
         # We can't test for record_image in the other context, because there's a possibility all 5 won't
         # have an image attached.
         it 'calls record_image for at least 1 project' do
@@ -282,27 +283,27 @@ RSpec.describe 'dummy_data_generator rake tasks' do
           expect(rake_context).to receive(:record_image)
           create_projects
         end
-  
+
         include_examples 'common projects'
       end
-  
+
       context 'when the value of environment variable `num_projects` is not an integer' do
         # Set the environment variable to ask for 'nope' new projects.
         include_examples 'non-integer argument' do
           let(:env_key) { 'num_projects' }
         end
       end
-  
+
       context 'when environment variable `num_projects=5` is specified' do
         # Set the environment variable to ask for 5 new projects.
         before(:each) do
           stub_env('num_projects', 5)
         end
-  
+
         it 'creates 5 projects' do
           expect { new_projects }.to change(Project, :count).by(5)
         end
-  
+
         include_examples 'common projects'
       end
     end
