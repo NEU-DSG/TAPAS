@@ -3,11 +3,41 @@ namespace :dummy_data_generator do
   require "net/http"
   require "open-uri"
 
+  # Custom error to use when a task can't be run in isolation.
+  class MissingDependencies < StandardError; end
+
   IMAGE_BASE_URL = ENV.fetch("IMAGE_BASE_URL", nil)
   RAW_TEI_URL = ENV.fetch("RAW_TEI_URL", nil)
 
+  # Very low chance for something to be intentionally empty.
+  def do_make_empty?
+    Random.rand(101) >= 95
+  end
+
+  # Pick a number between 0 and 3. If the number is 3, add an image.
+  def is_one_in_four?
+    Random.rand(4) == 3
+  end
+
+  # Tally the number of private and public items in an array of keywords.
+  def tally_public_and_private(visibilities = Array.new)
+    # First, remove any values that are *not* the keywords we want to tally. Then, tally.
+    tallied = visibilities.select { |p| p == "public" or p == "private" }.tally
+
+    # Make sure there is a count for both "public" and "private", even if that count is zero.
+    ["public", "private"].each do |key|
+      if !tallied.has_key?(key)
+        tallied.store(key, 0)
+      end
+    end
+
+    tallied
+  end
+
+
   # Helper method to check queue adapter configuration
-  def check_queue_adapter
+  desc "checks queue adapter configuration"
+  task check_queue_adapter: :environment do
     adapter = ActiveJob::Base.queue_adapter
     adapter_name = adapter.class.name
 
@@ -53,7 +83,7 @@ namespace :dummy_data_generator do
     image_name ||= "#{record.class}_#{record.__id__}"
     depositor_id = record.is_a?(User) ? record.id : record.depositor_id
 
-    record_assoc_image_file = ImageFile.create(
+    record_assoc_image_file = ImageFile.create!(
       title: image_name,
       depositor_id: depositor_id,
       imageable_type: record.class.name,
@@ -69,115 +99,303 @@ namespace :dummy_data_generator do
     puts "Image file attached for #{record.class} #{record.id}"
   end
 
-  def create_project_members
-    Project.all.each do |project|
-      non_admin_ids = User.all.select { |u| u.admin_at.nil? }.map(&:id)
+  # Create a given number of new projects.
+  # If `num_projects` is not defined in ENV, 45 projects are created.
+  def create_projects
+    if User.all.where(admin_at: nil).empty?
+      raise MissingDependencies, 
+        'Cannot create projects without non-admin users to use as depositors'
+    end
+    # Check the number of Projects we had before creating new ones.
+    older_projects = Project.count
+    # If the Rake task is called with an argument for "num_projects", use that value as the number of
+    # projects to create. Integer() will throw an ArgumentError if the value can't be converted.
+    num_projects = !ENV['num_projects'].nil? ? Integer(ENV['num_projects']) : 45
+    # Keep track of new projects and their public and private status.
+    new_project_ids = Array.new
+    availability = Array.new
 
-      # contributors
-      # has a TAPAS account and either creates or contributes to a TAPAS project
-      5.times do
-        user_id = (non_admin_ids - ProjectMember.all.map(&:user_id)).sample
+    num_projects.times do |i|
+      # The first three projects are private. Otherwise, pick a number between 0 and 
+      # 2. If the number is 2, the project is private.
+      is_private = i < 3 ? true : Random.rand(3) == 2
+      # Generate an institution string for some projects.
+      institution = is_one_in_four? ? Faker::University.name : nil
 
-        ProjectMember.create(project_id: project.id,
-                             user_id: user_id,
-                             role: "contributor"
-        )
+      new_project = Project.create!(title: Faker::Company.bs,
+                                    description: Faker::Lorem.paragraph,
+                                    depositor_id: User.all.where(admin_at: nil).sample.id,
+                                    is_public: !is_private,
+                                    institution: institution
+      )
+
+      # Attach an image to some projects.
+      if is_one_in_four?
+        record_image(new_project)
       end
 
-      # project owners
-      # has created the project in question and has responsibility for it
-      1.times do
-        user_id = (non_admin_ids - ProjectMember.all.map(&:user_id)).sample
+      new_project_ids.push(new_project.id)
+      availability.push(is_private ? 'private' : 'public')
+    end
 
-        ProjectMember.create(project_id: project.id,
-                             user_id: user_id,
-                             role: "owner"
-        )
+    # Report on the visibility of the created projects.
+    tallies = tally_public_and_private(availability)
+    puts "Created #{ tallies['private'] } private and #{ tallies['public'] } public projects."
+
+    # If the number of projects isn't what we expected, give a warning.
+    if Project.count != num_projects + older_projects
+      num_new = Project.count - older_projects
+      warn "WARNING: #{num_new} projects created, expected #{num_projects + older_projects}"
+    end
+
+    # Output the new project IDs, so they can be used in other tasks.
+    new_project_ids
+  end
+
+  # Create project members for a given array of project ids.
+  # If no array is provided, all projects have members added.
+  def create_project_members(project_ids = Project.all.ids)
+    projects = Project.find(project_ids)
+
+    # Make sure there are projects to create members for.
+    if Project.all.empty?
+      raise MissingDependencies, 'Cannot create project members without projects'
+    elsif projects.empty?
+      warn 'WARNING: Found no projects for the given IDs. No project members will be created.'
+      return []
+    end
+
+    # Make sure there are at least 18 non-admin users to serve as project members.
+    if User.all.empty?
+      # This conditional should never be met: a project can only be created with a depositor user.
+      raise MissingDependencies, 'Cannot create project members without users'
+    elsif User.where(admin_at: nil).count < 18
+      warn "WARNING: There may not be enough users available to fully populate projects."
+      warn "  Did you run the dummy_data_generator:non_admin_users task?"
+    end
+
+    projects.each do |project|
+      # Populate a project's members from non-admins.
+      available_users = User.all.select { |u| u.admin_at.nil? }.map(&:id)
+      # The depositor should have already been added, so remove them from the pool.
+      available_users.delete(project.depositor_id)
+      num_contributors = Random.rand(13)   # 0 to 12
+      num_owners = Random.rand(6)   # 0 to 5, plus the depositor
+
+      if available_users.count < num_owners + num_contributors
+        warn "WARNING: There aren't enough users available to fully populate project #{project.id}."
       end
 
-      puts "#{project.members.values.flatten.count} project members created for #{project.__id__}: #{project.title}."
+      # Project owner
+      # - Has full edit access for the project
+      # - Can create collections and core files
+      # Create any additional owners (besides the depositor).
+      num_owners_added = 0
+      num_owners.times do
+        user_id = available_users.sample
+        if !user_id.nil?
+          available_users.delete(user_id)
+  
+          ProjectMember.create!(project_id: project.id,
+                                user_id: user_id,
+                                role: "owner"
+          )
+          num_owners_added += 1
+        end
+      end
+
+      # Project contributor
+      # - Has access to a TAPAS project but is not an owner
+      # - Can create core files but not collections
+      num_contributors_added = 0
+      num_contributors.times do
+        user_id = available_users.sample
+        if !user_id.nil?
+          available_users.delete(user_id)
+  
+          ProjectMember.create!(project_id: project.id,
+                                user_id: user_id,
+                                role: "contributor"
+          )
+          num_contributors_added += 1
+        end
+      end
+
+      puts "#{ProjectMember.where(project_id: project.id).count} project members in #{project.id}: #{project.title}:"
+      puts "    #{num_owners_added} project owners created (+ depositor)"
+      puts "    #{num_contributors_added} contributors created"
     end
   end
 
-  def create_collections
-    Project.all.each do |project|
-      project_users = project.members.values.flatten.shuffle
+  # Create collections for a given array of project ids.
+  # If no array is provided, all projects have collections added.
+  def create_collections(project_ids = Project.all.ids)
+    # Keep track of new collections.
+    new_collection_ids = Array.new
+    projects = Project.find(project_ids)
 
-      2.times do
-        public = Collection.create(title: Faker::Food.dish,
-                                   description: Faker::GreekPhilosophers.quote,
-                                   depositor_id: project_users.sample&.id,
-                                   project_id: project.id,
-                                   is_public: true
-        )
-
-        record_image(public)
-
-        puts "Public collection #{public.id}: #{public.title} created for Project #{project.id}."
-      end
-
-      1.times do
-        private = Collection.create(title: Faker::Food.dish,
-                                    description: Faker::GreekPhilosophers.quote,
-                                    depositor_id: project_users.sample&.id,
-                                    project_id: project.id,
-                                    is_public: false
-        )
-
-        puts "Private collection #{private.id}: #{private.title} created for Project #{project.id}."
-      end
+    # Make sure there are projects to create collections for.
+    if Project.all.empty?
+      raise MissingDependencies, 'Cannot create collections without projects'
+    elsif projects.empty?
+      warn 'WARNING: Found no projects for the given IDs. No collections will be created.'
+      return new_collection_ids
     end
+
+    # Make sure there are users who can be collection depositors.
+    if User.all.empty?
+      # This conditional should never be met: a project can only be created with a depositor user.
+      raise MissingDependencies, 'Cannot create collections without users'
+    end
+
+    projects.each do |project|
+      project_owners = project.project_members.where(role: 'owner').shuffle
+      # Choose a project owner as a depositor.
+      depositor = project_owners.sample&.user_id
+      num_collections = do_make_empty? ? 0 : 1 + Random.rand(10) # 0 to 10
+      # Keep track of the number of new collections and whether they're publicly visible.
+      new_collections = 0
+      availability = Array.new
+
+      if project_owners.empty?
+        # This conditional should never be met: a project can only be created with a depositor user, a 
+        # project owner.
+        raise MissingDependencies, 'Cannot create collections without a project owner'
+      end
+
+      num_collections.times do
+        # If the project is public, the collection can be public or private.
+        # If the project is private, the new collection must be too.
+        visibility = project.is_public ? [true, false].sample : false
+
+        collection = Collection.create!(title: Faker::Food.dish,
+                                        description: Faker::GreekPhilosophers.quote,
+                                        depositor_id: depositor,
+                                        project_id: project.id,
+                                        is_public: visibility
+        )
+
+        if !collection.nil?
+          new_collection_ids.push(collection.id)
+          availability.push(visibility ? 'public' : 'private')
+          new_collections += 1
+        end
+
+        if is_one_in_four?
+          record_image(collection)
+        end
+      end
+
+      if num_collections != new_collections
+        warn "WARNING: Expected #{num_collections} new collections for project #{project.id}, got #{new_collections}:"
+      else
+        puts "Created #{num_collections} collections in #{ project.is_public ? 'public' : 'private' } project #{project.id}:"
+      end
+
+      # Report on the visibility of the created collections.
+      tallies = tally_public_and_private(availability)
+      puts "    #{ tallies['private'] } private collections"
+      puts "    #{ tallies['public'] } public collections"
+    end
+
+    # Now that we've created all the collections, output their IDs for possible core file creation.
+    new_collection_ids
   end
 
-  def create_core_files
-    Collection.all.each do |collection|
-      project = collection.project
-      collection_users = project.members.values.flatten.shuffle
-      visibility = collection.is_public
-      ography_types = CoreFile.all_ography_types
+  def create_core_files(collection_ids = Collection.pluck(:id))
+    modifiable_collections = Array.new
+    if !collection_ids.nil?
+      modifiable_collections = Collection.find(collection_ids)
+    end
 
-      # Create 3 regular TEI content files
-      3.times do |i|
-        core_file = CoreFile.new(title: "#{Faker::Book.title} #{i + 1}",
-                                 description: Faker::Book.genre,
-                                 depositor_id: collection_users.sample&.id,
-                                 collections: [ collection ].compact,
-                                 is_public: [ visibility, !visibility ].sample,
-                                 tei_authors: Faker::Creature.name
+    if Project.all.empty?
+      raise MissingDependencies, 'Cannot create core files without projects'
+    elsif Collection.all.empty?
+      raise MissingDependencies, 'Cannot create core files without collections'
+    elsif modifiable_collections.empty?
+      warn 'WARNING: Found no collections for the given IDs. No core files will be created.'
+      return Array.new
+    elsif User.all.empty?
+      raise MissingDependencies, 'Cannot create core files without users'
+    end
+
+    ography_types = CoreFile.all_ography_types
+
+    modifiable_collections.group_by { |c| c.project_id }
+               .each_pair do |project_id, project_collections|
+      project = Project.find(project_id)
+      # Any project member can create a core file.
+      project_members = project.project_members.shuffle
+      # Track the created core files and 'ographies, and public or private status.
+      new_core_files = 0
+      new_ographies = 0
+      availability = Array.new
+      available_collections = Array.new
+
+      # Sometimes collections can be empty. Take those out of the pool for core file attachment.
+      project_collections.each do |c|
+        if !do_make_empty?
+          available_collections.push(c)
+        end
+      end
+      num_usable_collections = available_collections.length
+
+      # Choose an upper bound on the number of core files per project by multiplying the number of
+      # collections by 5.
+      num_core_files = do_make_empty? 
+                      || num_usable_collections == 0 ? 0
+                                                     : Random.rand(5 * num_usable_collections)
+      puts "Creating #{num_core_files} core files in #{num_usable_collections} collections in project #{project_id}"
+
+      # Create regular TEI content files
+      num_core_files.times do |i|
+        # This core file will be associated with between 1 and `num_usable_collections`.
+        my_collections = available_collections.sample(1 + Random.rand(num_usable_collections))
+        depositor = project_members.sample&.user_id
+        # If all collections are public, the core file can be public or private.
+        # If any collection is private, the core file must be too.
+        is_public = my_collections.all? { |c| c.is_public } ? [ true, false ].sample : false
+        # Choose a number between 0 and 3. If it's 3, make this core file an 'ography.
+        is_ography = is_one_in_four?
+
+        core_file = CoreFile.create!( title: "#{Faker::Book.title} #{i + 1}",
+                                      description: Faker::Book.genre,
+                                      depositor_id: depositor,
+                                      collections: my_collections.compact,
+                                      is_public: is_public,
+                                      ography_type: is_ography ? ography_types.sample : nil,
+                                      tei_authors: Faker::Creature.name
         )
+        availability.push(is_public ? 'public' : 'private')
+        new_core_files += 1
+        if is_ography
+          new_ographies += 1
+        end
 
-        # Attach TEI file (required for non-ography files)
+        # Attach TEI file
         attach_tei_file(core_file)
 
-        if core_file.save
-          puts "Core file #{core_file.id} created within Collection #{collection.id}"
-        else
-          puts "Create Core Files task failed: #{core_file.errors.full_messages.join(', ')}"
+        puts "  Core file #{core_file.id} is associated with #{core_file.collections.length} collections"
+        if !core_file.save
+          warn "Create Core Files task failed: #{core_file.errors.full_messages.join(', ')}"
         end
       end
 
-      # Create 3 ography support files (don't need TEI)
-      2.times do
-        core_file = CoreFile.create(title: Faker::Book.title,
-                                    description: Faker::Book.genre,
-                                    depositor_id: collection_users.sample&.id,
-                                    collections: [ collection ].compact,
-                                    is_public: visibility,
-                                    ography_type: ography_types.sample,
-                                    tei_authors: Faker::Artist.name
-        )
-
-        if core_file.persisted?
-          puts "Ography file #{core_file.id} (#{core_file.ography_type}) created within Collection #{collection.id}"
-          sleep 0.3
-        else
-          puts "Create Ography Files task failed: #{core_file.errors.full_messages.join(', ')}"
-        end
-      end
-
-      # Clear connection pool after each collection
+      # Clear connection pool after each project
       ActiveRecord::Base.connection_pool.release_connection
-      puts "-> Completed collection #{collection.id}"
+
+      # Only report on a project's stats if a core file has been added.
+      if num_core_files != 0
+        # Report on the modifiable collections of this project (even ones with no core files).
+        project_collections.each do |collection|
+          puts "  Collection #{ collection.id } now has #{ collection.core_files.length } core files"
+        end
+  
+        tallies = tally_public_and_private(availability)
+        puts "  Created #{new_core_files} total core files:"
+        puts "    #{ tallies['private'] } private, #{ tallies['public'] } public"
+        puts "    #{new_core_files - new_ographies} regular, #{new_ographies} 'ographies"
+      end
     end
 
     puts "Core file creation complete!"
@@ -229,9 +447,7 @@ namespace :dummy_data_generator do
   end
 
   desc "generate all dummy data"
-  task run_all: :environment do
-    # Check queue adapter configuration
-    check_queue_adapter
+  task run_all: [:environment, :check_queue_adapter] do
     # Start or restart Solr service for connection to instance
     system("solr restart")
 
@@ -247,87 +463,42 @@ namespace :dummy_data_generator do
     puts "Creating debug user..."
     Rake::Task["dummy_data_generator:debug_non_admin_user"].invoke
 
-    puts "Creating non-admin users..."
     Rake::Task["dummy_data_generator:non_admin_users"].invoke
   end
 
   desc "create non-user table records"
-  task non_user_records: :environment do
+  task non_user_records: [:environment, :check_queue_adapter] do
     puts "Creating projects..."
-    Rake::Task["dummy_data_generator:projects"].invoke
+    new_projects = create_projects
 
     puts "Creating project members..."
-    Rake::Task["dummy_data_generator:project_members"].invoke
+    create_project_members(new_projects)
 
     puts "Creating collections..."
-    Rake::Task["dummy_data_generator:collections"].invoke
+    new_collections = create_collections(new_projects)
 
-    if [ User, Project, ProjectMember, Collection ].map(&:any?).include?(false)
-      puts "Deleting Solr index"
-      Rake::Task["dummy_data_generator:delete_indexed"].invoke
-
-      puts "Recreating database"
-      Rake::Task["db:drop"].invoke
-      Rake::Task["db:create"].invoke
-      Rake::Task["db:migrate"].invoke
-      Rake::Task["dummy_data_generator:all_users"].invoke
-    else
-      puts "Creating core files"
-      Rake::Task["dummy_data_generator:core_files"].invoke
-    end
+    puts "Creating core files"
+    create_core_files(new_collections)
   end
 
   desc "creates projects"
   task projects: :environment do
-    22.times do
-      Project.create(title: Faker::Company.bs,
-                     description: Faker::Lorem.paragraph,
-                     depositor_id: User.all.sample.id,
-                     institution: Faker::University.name
-      )
-    end
-
-    3.times do
-      Project.create(title: Faker::Company.bs,
-                     description: Faker::Lorem.paragraph,
-                     depositor_id: User.all.where(admin_at: nil).sample.id,
-                     is_public: false,
-                     institution: Faker::University.name
-      )
-    end
-
-    Project.all.map { |p| record_image(p) }
-    puts Project.count >= 25 ? '25 Projects created.' : '"Create Projects" task failed.'
+    create_projects
   end
 
   desc "creates project members"
   task project_members: :environment do
-    if Project.any?
-      create_project_members
-    else
-      puts "Create projects task failed."
-    end
+    create_project_members
   end
 
   desc "creates collections"
   task collections: :environment do
-    if Project.any?
-      create_collections
-    else
-      puts "Create Project task failed."
-    end
+    create_collections
   end
 
   desc "creates core files"
-  task core_files: :environment do
-    # Check queue adapter before attaching files
-    check_queue_adapter
-
-    if Collection.any?
-      create_core_files
-    else
-      puts '"Create Collections" task failed. Cannot create core files.'
-    end
+  task core_files: [:environment, :check_queue_adapter] do
+    create_core_files
   end
 
   desc "creates admin user"
@@ -335,14 +506,25 @@ namespace :dummy_data_generator do
     email = ENV.fetch("DUMMY_ADMIN_EMAIL")
     password = ENV.fetch("DUMMY_ADMIN_PASSWORD")
 
-    user = User.create(name: "Admin",
-                       email: email,
-                       bio: Faker::Lorem.paragraph,
-                       password: password,
-                       admin_at: Time.current
+    # Check for an existing user with the dummy admin email address. Users must have unique emails.
+    if User.where(email: email).exists?
+      warn "Found existing user for #{email}"
+      puts "Creating admin with fake credentials instead."
+      email = Faker::Internet.email
+      password = Faker::Internet.password
+    end
+
+    user = User.create!(name: "Admin",
+                        email: email,
+                        password: password,
+                        admin_at: Time.current
     )
 
-    puts "Admin user #{user.id} has been created." unless user.nil?
+    if user.nil?
+      warn "Could not create an admin user for email address #{email}"
+    else
+      puts "Admin user #{user.id} has been created."
+    end
   end
 
   desc "creates debug non-admin user"
@@ -350,25 +532,46 @@ namespace :dummy_data_generator do
     email = ENV.fetch("DUMMY_DEBUG_EMAIL")
     password = ENV.fetch("DUMMY_DEBUG_PASSWORD")
 
-    user = User.create(name: "Debug",
-                       email: email,
-                       bio: Faker::Lorem.paragraph,
-                       password: password
-    )
+    if User.where(email: email).exists?
+      warn "Found existing debug user with email #{email}; skipping"
+    else
+      user = User.create!(name: "Debug",
+                          email: email,
+                          bio: Faker::Lorem.paragraph,
+                          password: password
+      )
 
-    puts "Debug non-admin user #{user.id} has been created." unless user.nil?
+      if user.nil?
+        warn "Could not create an admin user for email address #{email}"
+      else
+        puts "Debug non-admin user #{user.id} has been created."
+      end
+    end
   end
 
   desc "creates non-admin users"
   task non_admin_users: :environment do
-    275.times do
-      user = User.create(name: Faker::Name.unique.name,
-                         email: Faker::Internet.email,
-                         bio: Faker::Lorem.paragraph,
-                         password: Faker::Internet.password
+    # Create 275 new non-admin users if "num_non_admin_users" was not set.
+    num_non_admin_users = ENV['num_non_admin_users'].nil? ? 275 : Integer(ENV['num_non_admin_users'])
+    puts "Creating #{num_non_admin_users} non-admin users..."
+    
+    new_users = 0
+    num_non_admin_users.times do
+      user = User.create!(name: Faker::Name.unique.name,
+                          email: Faker::Internet.email,
+                          bio: Faker::Lorem.paragraph,
+                          password: Faker::Internet.password
       )
 
-      puts "Non-admin user #{user.id} has been created." unless user.nil?
+      if !user.nil?
+        new_users += 1
+      end
+    end
+    
+    if new_users != num_non_admin_users
+      warn "WARNING: Expected #{num_non_admin_users} new users, got #{new_users}."
+    else
+      puts "Created #{new_users} non-admin users."
     end
   end
 

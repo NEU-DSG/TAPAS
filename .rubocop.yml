@@ -12,3 +12,6 @@ AllCops:
   Exclude:
     - 'vendor/**/*'
     - 'node_modules/**/*'
+
+Layout/SpaceInsideParens:
+  Enabled: false
